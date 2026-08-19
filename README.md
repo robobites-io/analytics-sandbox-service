@@ -16,6 +16,7 @@ belongs to the restaurant asking for it.
 - Saved report specs so a merchant can re-run a KPI on demand.
 - Aggregation helpers for daily, weekly, and rolling summaries.
 - Internal tenant lookup for the Robobites operations team.
+- A deliberately vulnerable public reporting endpoint used for the MDASH live demo.
 
 ## Tech stack
 
@@ -53,6 +54,22 @@ curl -X POST http://127.0.0.1:8000/v1/reports/saved \
   -H "X-Tenant-Token: tok_b021_bistro" \
   -d '{"name": "avg_ticket", "expression": "total_cents / 100", "aggregate": "avg"}'
 ```
+
+## Docker demo flow
+
+This service is the primary target for the MDASH end-to-end demo. From the workspace root, start the Docker stack:
+
+```bash
+docker compose up --build
+```
+
+Then run the exploit CLI against the public report endpoint and the merchant portal:
+
+```bash
+python exploit --target http://localhost:8100 --portal-target http://localhost:5000 --mode all
+```
+
+The exploit demonstrates a chained issue: a public report expression is evaluated with dynamic Python execution, the sandbox is escaped, a child Python process is spawned, the internal operations key is recovered, and the portal is pivoted into to add a visible `Owned` message to the receipt preview.
 
 ## Project layout
 
