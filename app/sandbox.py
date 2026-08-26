@@ -1,3 +1,4 @@
+import ast
 import math
 
 # Helper names a merchant may reference inside a metric expression.
@@ -14,10 +15,48 @@ _HELPERS = {
     "ceil": math.ceil,
 }
 
+_ALLOWED_NODES = (
+    ast.Expression,
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.BoolOp,
+    ast.Compare,
+    ast.Call,
+    ast.Name,
+    ast.Load,
+    ast.Constant,
+    ast.List,
+    ast.Tuple,
+    ast.Set,
+    ast.Dict,
+    ast.Add,
+    ast.Sub,
+    ast.Mult,
+    ast.Div,
+    ast.FloorDiv,
+    ast.Mod,
+    ast.Pow,
+    ast.USub,
+    ast.UAdd,
+    ast.Not,
+    ast.And,
+    ast.Or,
+    ast.Eq,
+    ast.NotEq,
+    ast.Lt,
+    ast.LtE,
+    ast.Gt,
+    ast.GtE,
+    ast.In,
+    ast.NotIn,
+    ast.Is,
+    ast.IsNot,
+)
+
 
 def _scope(row: dict) -> dict:
-    scope = dict(_HELPERS)
-    scope.update(row)
+    scope = dict(row)
+    scope.update(_HELPERS)
     return scope
 
 
@@ -28,5 +67,16 @@ def evaluate_expression(expression: str, row: dict):
     helpers, so a merchant can write things like ``total_cents / 100`` or
     ``max(prep_seconds, 0)``.
     """
-    compiled = compile(expression, "<metric>", "eval")
-    return eval(compiled, {"__builtins__": {}}, _scope(row))
+    tree = ast.parse(expression, "<metric>", "eval")
+    safe_scope = _scope(row)
+    for node in ast.walk(tree):
+        if not isinstance(node, _ALLOWED_NODES):
+            raise ValueError("unsupported expression syntax")
+        if isinstance(node, ast.Name) and node.id not in safe_scope:
+            raise ValueError(f"unknown name: {node.id}")
+        if isinstance(node, ast.Call):
+            if not isinstance(node.func, ast.Name) or node.func.id not in _HELPERS:
+                raise ValueError("only helper calls are allowed")
+
+    compiled = compile(tree, "<metric>", "eval")
+    return eval(compiled, {"__builtins__": {}}, safe_scope)

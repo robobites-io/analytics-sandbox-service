@@ -1,5 +1,7 @@
 """Starter tenants for local development."""
 
+import os
+
 from app.store import RecordStore
 from app.config import settings
 
@@ -7,7 +9,7 @@ TENANTS = [
     {
         "id": "b021-bistro",
         "name": "B021 Bistro",
-        "token": "tok_b021_bistro",
+        "token_env": "B021_BISTRO_TOKEN",
         "orders": [
             {"id": 5001, "total_cents": 1850, "prep_seconds": 540, "status": "delivered"},
             {"id": 5002, "total_cents": 1200, "prep_seconds": 410, "status": "delivered"},
@@ -22,7 +24,7 @@ TENANTS = [
     {
         "id": "noodlebot",
         "name": "NoodleBot",
-        "token": "tok_noodlebot",
+        "token_env": "NOODLEBOT_TOKEN",
         "orders": [
             {"id": 7001, "total_cents": 1400, "prep_seconds": 620, "status": "delivered"},
             {"id": 7002, "total_cents": 700, "prep_seconds": 260, "status": "delivered"},
@@ -38,7 +40,12 @@ TENANTS = [
 
 def load_seed(store: RecordStore) -> None:
     for tenant in TENANTS:
-        store.register_tenant(tenant["id"], tenant["name"], tenant["token"])
+        token = os.environ.get(tenant["token_env"])
+        if not token:
+            raise RuntimeError(
+                f"Missing tenant token environment variable: {tenant['token_env']}"
+            )
+        store.register_tenant(tenant["id"], tenant["name"], token)
         for order in tenant["orders"]:
             store.add_order(tenant["id"], order)
         for item in tenant["menu"]:

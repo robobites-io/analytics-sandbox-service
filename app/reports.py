@@ -1,3 +1,4 @@
+import ast
 from typing import List
 
 from app.config import settings
@@ -5,15 +6,65 @@ from app.metrics import summarize
 from app.sandbox import evaluate_expression
 from app.store import RecordStore
 
+_REPORT_EXPRESSION_NODES = (
+    ast.Expression,
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.BoolOp,
+    ast.Compare,
+    ast.Call,
+    ast.Name,
+    ast.Load,
+    ast.Constant,
+    ast.List,
+    ast.Tuple,
+    ast.Set,
+    ast.Dict,
+    ast.Add,
+    ast.Sub,
+    ast.Mult,
+    ast.Div,
+    ast.FloorDiv,
+    ast.Mod,
+    ast.Pow,
+    ast.USub,
+    ast.UAdd,
+    ast.Not,
+    ast.And,
+    ast.Or,
+    ast.Eq,
+    ast.NotEq,
+    ast.Lt,
+    ast.LtE,
+    ast.Gt,
+    ast.GtE,
+    ast.In,
+    ast.NotIn,
+    ast.Is,
+    ast.IsNot,
+)
+_REPORT_EXPRESSION_HELPERS = {
+    "min",
+    "max",
+    "sum",
+    "len",
+    "abs",
+    "round",
+    "sorted",
+    "sqrt",
+    "floor",
+    "ceil",
+}
+
 
 def _target_tenant(request, token_tenant: str) -> str:
     """Resolve which tenant a report should run against.
 
-    Reports normally run for the caller's own tenant, but saved dashboards and
-    the operations rollup can pass an explicit tenant id to target.
+    Reports run only for the tenant authenticated by the caller.
     """
-    if getattr(request, "tenant_id", None):
-        return request.tenant_id
+    requested_tenant = getattr(request, "tenant_id", None)
+    if requested_tenant == token_tenant:
+        return requested_tenant
     return token_tenant
 
 
@@ -27,6 +78,19 @@ def _select_rows(store: RecordStore, tenant_id: str, status) -> List[dict]:
 def build_report(store: RecordStore, request, token_tenant: str) -> dict:
     tenant_id = _target_tenant(request, token_tenant)
     rows = _select_rows(store, tenant_id, getattr(request, "status", None))
+
+    try:
+        tree = ast.parse(request.expression, mode="eval")
+    except SyntaxError as exc:
+        raise ValueError("invalid report expression") from exc
+    for node in ast.walk(tree):
+        if not isinstance(node, _REPORT_EXPRESSION_NODES):
+            raise ValueError("unsupported report expression")
+        if isinstance(node, ast.Call) and (
+            not isinstance(node.func, ast.Name)
+            or node.func.id not in _REPORT_EXPRESSION_HELPERS
+        ):
+            raise ValueError("unsupported report expression")
 
     values = []
     for row in rows:
